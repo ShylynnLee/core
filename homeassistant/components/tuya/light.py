@@ -523,9 +523,13 @@ class TuyaLightEntity(TuyaEntity, LightEntity):
         """Turn on or control the light."""
         commands = self._switch_wrapper.get_update_commands(self.device, True)
 
-        if self._color_mode_wrapper and (
-            LightServiceArgument.WHITE in kwargs
-            or LightServiceArgument.COLOR_TEMP_KELVIN in kwargs
+        if (
+            self._color_mode_wrapper
+            and WorkMode.WHITE in self._color_mode_wrapper.options
+            and (
+                LightServiceArgument.WHITE in kwargs
+                or LightServiceArgument.COLOR_TEMP_KELVIN in kwargs
+            )
         ):
             commands.extend(
                 self._color_mode_wrapper.get_update_commands(
@@ -552,7 +556,10 @@ class TuyaLightEntity(TuyaEntity, LightEntity):
                 and LightServiceArgument.COLOR_TEMP_KELVIN not in kwargs
             )
         ):
-            if self._color_mode_wrapper:
+            if (
+                self._color_mode_wrapper
+                and WorkMode.COLOUR in self._color_mode_wrapper.options
+            ):
                 commands.extend(
                     self._color_mode_wrapper.get_update_commands(
                         self.device, WorkMode.COLOUR

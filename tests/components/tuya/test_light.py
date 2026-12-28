@@ -17,7 +17,8 @@ from homeassistant.components.light import (
 )
 from homeassistant.const import Platform, TargetKey
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, json
+from homeassistant.util import json as json_util
 
 from . import initialize_entry
 
@@ -217,4 +218,87 @@ async def test_color_temp_range_override(
     )
     assert (
         state.attributes[LightEntityCapabilityAttribute.MAX_COLOR_TEMP_KELVIN] == 4000
+    )
+
+
+def _set_work_mode_options(device: CustomerDevice, options: list[str]) -> None:
+    """Restrict the work_mode enum options exposed by the mock device."""
+    values: dict[str, Any] = json_util.json_loads_object(
+        device.function["work_mode"].values
+    )
+    values["range"] = options
+    for container in (device.function, device.status_range):
+        container["work_mode"].values = json.json_dumps(values)
+
+
+@pytest.mark.parametrize("mock_device_code", ["dj_mki13ie507rlry4r"])
+async def test_colour_data_without_colour_work_mode(
+    hass: HomeAssistant,
+    mock_manager: Manager,
+    mock_config_entry: MockConfigEntry,
+    mock_device: CustomerDevice,
+) -> None:
+    """Test colour is set when work_mode does not support "colour".
+
+    Some devices restrict work_mode to values that do not include "colour",
+    for example lights that only expose "music". The colour data should still
+    be sent, without an unsupported work_mode command.
+    """
+    _set_work_mode_options(mock_device, ["music"])
+    mock_device.status["work_mode"] = "music"
+    await initialize_entry(hass, mock_manager, mock_config_entry, mock_device)
+
+    state = hass.states.get("light.garage_light")
+    assert state is not None, "light.garage_light does not exist"
+    await hass.services.async_call(
+        LIGHT_DOMAIN,
+        LightService.TURN_ON,
+        {
+            TargetKey.ENTITY_ID: "light.garage_light",
+            LightServiceArgument.BRIGHTNESS: 255,
+            LightServiceArgument.HS_COLOR: (10.1, 20.2),
+        },
+        blocking=True,
+    )
+    mock_manager.send_commands.assert_called_once_with(
+        mock_device.id,
+        [
+            {"code": "switch_led", "value": True},
+            {"code": "colour_data_v2", "value": '{"h": 10, "s": 202, "v": 1000}'},
+        ],
+    )
+
+
+@pytest.mark.parametrize("mock_device_code", ["dj_oe0cpnjg"])
+async def test_colour_temp_without_white_work_mode(
+    hass: HomeAssistant,
+    mock_manager: Manager,
+    mock_config_entry: MockConfigEntry,
+    mock_device: CustomerDevice,
+) -> None:
+    """Test colour temperature is set when work_mode does not support "white".
+
+    The colour temperature data should still be sent, without an unsupported
+    work_mode command.
+    """
+    _set_work_mode_options(mock_device, ["colour"])
+    await initialize_entry(hass, mock_manager, mock_config_entry, mock_device)
+
+    state = hass.states.get("light.front_right_lighting_trap")
+    assert state is not None, "light.front_right_lighting_trap does not exist"
+    await hass.services.async_call(
+        LIGHT_DOMAIN,
+        LightService.TURN_ON,
+        {
+            TargetKey.ENTITY_ID: "light.front_right_lighting_trap",
+            LightServiceArgument.COLOR_TEMP_KELVIN: 4000,
+        },
+        blocking=True,
+    )
+    mock_manager.send_commands.assert_called_once_with(
+        mock_device.id,
+        [
+            {"code": "switch_led", "value": True},
+            {"code": "temp_value_v2", "value": 722},
+        ],
     )
